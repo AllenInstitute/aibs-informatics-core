@@ -1,0 +1,48 @@
+name: Rank the release tag
+
+description: |
+  Whether a vX.Y.Z tag is the highest release tag, and the highest of its X.Y line, read from
+  the repository's tags now. Run it right before moving a `latest` marker, so a re-run or an
+  overlapping release never moves one backwards.
+inputs:
+  tag:
+    description: "Release tag (vX.Y.Z)"
+    required: true
+  token:
+    description: "Token that can read the repository's tags"
+    required: true
+outputs:
+  is-highest:
+    description: "'true' when the tag is the highest vX.Y.Z tag"
+    value: ${{ steps.rank.outputs.is-highest }}
+  is-line-highest:
+    description: "'true' when the tag is the highest vX.Y.* tag of its minor"
+    value: ${{ steps.rank.outputs.is-line-highest }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Rank the release tag
+      id: rank
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        TAG: ${{ inputs.tag }}
+      run: |
+        set -euo pipefail
+        if [[ ! "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.[0-9]+$ ]]; then
+          echo "::error::'$TAG' is not a release tag (expected vX.Y.Z)."
+          exit 1
+        fi
+        line="v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}."
+        tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --jq '.[].ref' \
+          | sed -n 's#^refs/tags/\(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$#\1#p' | sort -V)
+        highest=$(tail -n 1 <<< "$tags")
+        line_highest=$(grep -F "$line" <<< "$tags" | tail -n 1 || true)
+        is_highest=false
+        is_line_highest=false
+        if [ "$TAG" = "$highest" ]; then is_highest=true; fi
+        if [ "$TAG" = "$line_highest" ]; then is_line_highest=true; fi
+        echo "is-highest=$is_highest" >> "$GITHUB_OUTPUT"
+        echo "is-line-highest=$is_line_highest" >> "$GITHUB_OUTPUT"
+        echo "$TAG: highest release ${highest:-none} (is highest: $is_highest); highest of ${line}x ${line_highest:-none} (is highest of its line: $is_line_highest)"

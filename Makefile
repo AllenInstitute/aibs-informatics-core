@@ -17,6 +17,8 @@ DOCS_BRANCH := gh-pages
 DOCS_REMOTE := origin
 DOCS_PUSH ?= false
 DOCS_VERSION ?=
+# DOCS_LATEST=false deploys a release's docs without moving `latest` (an older-line patch).
+DOCS_LATEST ?= true
 MIKE_FLAGS := --branch $(DOCS_BRANCH) --remote $(DOCS_REMOTE)
 MIKE_PUSH_FLAG := $(if $(filter true,$(DOCS_PUSH)),--push)
 # `copy` aliases are plain directories, so they do not depend on the host resolving
@@ -188,10 +190,14 @@ docs-serve-versions: .uv ## Serve all published doc versions locally, with the v
 docs-deploy-dev: .uv ## Deploy working-tree docs as the `dev` version (DOCS_PUSH=true to push)
 	uv run mike deploy $(MIKE_DEPLOY_FLAGS) dev
 
-docs-deploy-release: .uv ## Deploy docs as DOCS_VERSION + `latest` alias (DOCS_PUSH=true to push)
+docs-deploy-release: .uv ## Deploy docs as DOCS_VERSION + `latest` alias (DOCS_LATEST=false skips the alias; DOCS_PUSH=true to push)
 	@test -n "$(DOCS_VERSION)" || { echo "DOCS_VERSION is required, e.g. make docs-deploy-release DOCS_VERSION=1.1"; exit 1; }
+ifeq ($(DOCS_LATEST),true)
 	uv run mike deploy $(MIKE_DEPLOY_FLAGS) --title "$(DOCS_VERSION)" $(DOCS_VERSION) latest
 	uv run mike set-default $(MIKE_FLAGS) $(MIKE_PUSH_FLAG) latest
+else
+	uv run mike deploy $(MIKE_DEPLOY_FLAGS) --title "$(DOCS_VERSION)" $(DOCS_VERSION)
+endif
 
 .PHONY: docs-serve docs-build docs-versions docs-serve-versions docs-deploy-dev docs-deploy-release
 

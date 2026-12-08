@@ -1,167 +1,215 @@
-name: Publish to PyPI
+name: Release
 
+# Builds and publishes a release from its tag. Runs on the tag push from bump_version.yml, or
+# by hand from a tag ("Use workflow from" -> Tags -> vX.Y.Z) to retry or backfill; every job
+# is safe to re-run. Running from the tag makes the PyPI attestation name that tag and commit.
 on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
   workflow_dispatch:
-    inputs:
-      part:
-        description: "Semver part to bump (major, minor, patch)"
-        type: choice
-        required: true
-        default: "patch"
-        options: ["major", "minor", "patch"]
-      dry-run:
-        description: "Dry run"
-        type: boolean
-        required: true
-        default: true
-      python-version:
-        description: "Python version used to build the distribution"
-        type: choice
-        required: true
-        default: "3.11"
-        options: ["3.11", "3.12", "3.13", "3.14"]
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
 
 jobs:
-  bump:
-    name: Bump version
+  version:
+    name: Read the release tag
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      id-token: write
     outputs:
-      VERSION: ${{ steps.get-version-and-commit-sha.outputs.VERSION }}
-      SHORT_VERSION: ${{ steps.get-version-and-commit-sha.outputs.SHORT_VERSION }}
-      MAJOR_VERSION: ${{ steps.get-version-and-commit-sha.outputs.MAJOR_VERSION }}
-      MINOR_VERSION: ${{ steps.get-version-and-commit-sha.outputs.MINOR_VERSION }}
-      PATCH_VERSION: ${{ steps.get-version-and-commit-sha.outputs.PATCH_VERSION }}
-      VERSION_TAG: ${{ steps.get-version-and-commit-sha.outputs.VERSION_TAG }}
-      COMMIT_SHA: ${{ steps.get-version-and-commit-sha.outputs.COMMIT_SHA }}
+      VERSION: ${{ steps.version.outputs.VERSION }}
+      VERSION_TAG: ${{ steps.version.outputs.VERSION_TAG }}
+      SHORT_VERSION: ${{ steps.version.outputs.SHORT_VERSION }}
+      # Decide which jobs run. Each job that moves a `latest` marker ranks the tag again right
+      # before it does, because "Re-run failed jobs" reuses these outputs.
+      IS_HIGHEST: ${{ steps.rank.outputs.is-highest }}
+      IS_LINE_HIGHEST: ${{ steps.rank.outputs.is-line-highest }}
     steps:
+      - name: Read the release tag
+        id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_TYPE" != "tag" ] || [[ ! "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "::error::Run this workflow from a release tag (vX.Y.Z), not '$TAG'."
+            exit 1
+          fi
+          {
+            echo "VERSION=${TAG#v}"
+            echo "VERSION_TAG=$TAG"
+            echo "SHORT_VERSION=${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
+          } >> "$GITHUB_OUTPUT"
+      # For the local rank-release action.
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
-          ssh-key: ${{ secrets.AIBSGITHUB_PRIVATE_KEY }}
-      - name: Install uv
-        id: setup-uv
-        uses: astral-sh/setup-uv@v5
+          sparse-checkout: .github
+          persist-credentials: false
+      - name: Rank the release tag
+        id: rank
+        uses: ./.github/actions/rank-release
         with:
-          python-version: ${{ github.event.inputs.python-version }}
-      - name: Set up AllenInstitute Repo Authorization
-        uses: ./.github/actions/configure-org-repo-authorization
-        with:
-          token: ${{ secrets.AI_PACKAGES_TOKEN }}
-      - name: Get tags
-        run: git fetch --tags origin
-      - name: Configure git for github-actions[bot]
-        run: |
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "github-actions[bot]@users.noreply.github.com"
-      - name: Run Install
-        run: |
-          make install-release
-        shell: bash
-      - name: Bump version with bumpversion
-        run: |
-          source .venv/bin/activate  
-          bump-my-version bump ${{ github.event.inputs.part }}
-      - name: Commit and push with tags
-        if: ${{ github.event.inputs.dry-run == 'false' }}
-        run: |
-          git push --follow-tags
-      - name: Get version and commit SHA
-        id: get-version-and-commit-sha
-        run: |
-          latest_tag=$(git describe --tags `git rev-list --tags --max-count=1`)
-          # remove the leading v from tag
-          version="${latest_tag:1}"
-          echo "VERSION=$version" >> $GITHUB_OUTPUT
-          major_version="$(cut -d '.' -f 1 <<< $version)"
-          echo "MAJOR_VERSION=$major_version" >> $GITHUB_OUTPUT
-          minor_version="$(cut -d '.' -f 2 <<< $version)"
-          echo "MINOR_VERSION=$minor_version" >> $GITHUB_OUTPUT
-          patch_version="$(cut -d '.' -f 3 <<< $version)"
-          echo "PATCH_VERSION=$patch_version" >> $GITHUB_OUTPUT
-          short_version="$major_version.$minor_version"
-          echo "SHORT_VERSION=$short_version" >> $GITHUB_OUTPUT
-          echo "VERSION_TAG=$latest_tag" >> $GITHUB_OUTPUT
-          commit_sha=$(git rev-list -n 1 $latest_tag)
-          echo "COMMIT_SHA=$commit_sha" >> $GITHUB_OUTPUT
-      - name: Show version
-        run: |
-          echo VERSION: ${{ steps.get-version-and-commit-sha.outputs.VERSION }}
-          echo SHORT_VERSION: ${{ steps.get-version-and-commit-sha.outputs.SHORT_VERSION }}
-          echo MAJOR_VERSION: ${{ steps.get-version-and-commit-sha.outputs.MAJOR_VERSION }}
-          echo MINOR_VERSION: ${{ steps.get-version-and-commit-sha.outputs.MINOR_VERSION }}
-          echo PATCH_VERSION: ${{ steps.get-version-and-commit-sha.outputs.PATCH_VERSION }}
-          echo VERSION_TAG: ${{ steps.get-version-and-commit-sha.outputs.VERSION_TAG }}
-          echo COMMIT_SHA: ${{ steps.get-version-and-commit-sha.outputs.COMMIT_SHA }}
+          tag: ${{ steps.version.outputs.VERSION_TAG }}
+          token: ${{ github.token }}
 
+  # The one build of the release: create-release attaches it, and publish-to-pypi uploads
+  # the attached files.
   build:
     name: Build distribution
     runs-on: ubuntu-latest
-    needs: bump
-    if: ${{ github.event.inputs.dry-run == 'false' }}
+    needs: version
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.bump.outputs.VERSION_TAG }}
+      - name: Checkout the release tag
+        uses: actions/checkout@v7
       - name: Install uv
-        id: setup-uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2
         with:
-          python-version: ${{ github.event.inputs.python-version }}
-      - name: Set up AllenInstitute Repo Authorization
-        uses: ./.github/actions/configure-org-repo-authorization
+          python-version: "3.12"
+      - name: Build sdist and wheel
+        run: uv build --out-dir dist
+      - name: Check the distribution
+        uses: ./.github/actions/check-distribution
         with:
-          token: ${{ secrets.AI_PACKAGES_TOKEN }}
-      - name: Run Release
-        run: |
-          make dist
-        shell: bash
+          version: ${{ needs.version.outputs.VERSION }}
       - name: Store the distribution packages
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: python-package-distributions
           path: dist/
+          if-no-files-found: error
 
+  create-release:
+    name: Create GitHub Release
+    runs-on: ubuntu-latest
+    needs: [version, build]
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout the release tag
+        uses: actions/checkout@v7
+      # A release with its sdist and wheel is done; one missing either (say, an asset upload
+      # failed) gets them attached, because publish-to-pypi uploads the attached files. Only a
+      # 404 means "no release": any other API error fails the job instead of re-attaching.
+      - name: Check for existing release
+        id: release_check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.version.outputs.VERSION_TAG }}
+          VERSION: ${{ needs.version.outputs.VERSION }}
+        run: |
+          set -euo pipefail
+          complete=false
+          if assets=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[].name' 2>"$RUNNER_TEMP/gh_err"); then
+            wheel=false
+            sdist=false
+            while IFS= read -r name; do
+              if [[ "$name" == aibs_informatics_core-"$VERSION"-*.whl ]]; then wheel=true; fi
+              if [[ "$name" == "aibs_informatics_core-$VERSION.tar.gz" ]]; then sdist=true; fi
+            done <<< "$assets"
+            if [ "$wheel" = true ] && [ "$sdist" = true ]; then
+              complete=true
+            else
+              echo "::notice::Release ${TAG} exists without its sdist and wheel; attaching them."
+            fi
+          elif ! grep -q 'HTTP 404' "$RUNNER_TEMP/gh_err"; then
+            echo "::error::Could not look up release ${TAG}: $(cat "$RUNNER_TEMP/gh_err")"
+            exit 1
+          fi
+          echo "complete=$complete" >> "$GITHUB_OUTPUT"
+      - name: Skip if the release is complete
+        if: steps.release_check.outputs.complete == 'true'
+        env:
+          TAG: ${{ needs.version.outputs.VERSION_TAG }}
+        run: |
+          echo "Release ${TAG} already exists with its sdist and wheel; nothing to do."
+      - name: Download the distribution packages
+        if: steps.release_check.outputs.complete != 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: python-package-distributions
+          path: dist/
+      - name: Rank the release tag
+        id: rank
+        if: steps.release_check.outputs.complete != 'true'
+        uses: ./.github/actions/rank-release
+        with:
+          tag: ${{ needs.version.outputs.VERSION_TAG }}
+          token: ${{ github.token }}
+      - name: Create Release with Changelog
+        if: steps.release_check.outputs.complete != 'true'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ needs.version.outputs.VERSION_TAG }}
+          name: Release ${{ needs.version.outputs.VERSION_TAG }}
+          draft: false
+          prerelease: false
+          make_latest: ${{ steps.rank.outputs.is-highest }}
+          # Never replace an attached file: a rebuild differs byte for byte from what PyPI has.
+          overwrite_files: false
+          generate_release_notes: true
+          files: |
+            dist/*.whl
+            dist/*.tar.gz
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Off until the repository variable PUBLISH_TO_PYPI is "true" (Settings -> Secrets and
+  # variables -> Actions -> Variables). Uploads exactly the files attached to the GitHub
+  # release; PyPI accepts an identical re-upload, so re-running this job is safe.
   publish-to-pypi:
     name: Publish to PyPI
-    needs: build
-    if: ${{ github.event.inputs.dry-run == 'false' }}
     runs-on: ubuntu-latest
+    needs: [version, create-release]
+    if: ${{ vars.PUBLISH_TO_PYPI == 'true' }}
     environment:
       name: pypi
       url: https://pypi.org/p/aibs-informatics-core
     permissions:
-      id-token: write # IMPORTANT: mandatory for trusted publishing
+      contents: read
+      id-token: write # trusted publishing (OIDC)
     steps:
-      - name: Download all the dists
-        uses: actions/download-artifact@v4
+      # For the local check-distribution action.
+      - name: Checkout the release tag
+        uses: actions/checkout@v7
         with:
-          name: python-package-distributions
-          path: dist/
+          persist-credentials: false
+      - name: Download the release's sdist and wheel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.VERSION_TAG }}
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.whl' --pattern '*.tar.gz' --dir dist
+      - name: Check the distribution
+        uses: ./.github/actions/check-distribution
+        with:
+          version: ${{ needs.version.outputs.VERSION }}
       - name: Publish distribution to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
 
-  create-github-release:
-    name: Create GitHub Release
-    needs: [bump, publish-to-pypi]
-    if: ${{ github.event.inputs.dry-run == 'false' }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ needs.bump.outputs.VERSION_TAG }}
-          name: ${{ needs.bump.outputs.VERSION_TAG }}
-          generate_release_notes: true
+  # Only the highest release moves `latest`, so a patch on an older line leaves it alone.
+  # only-if-highest makes Tag Latest check again when it moves the tag (a re-run, or a newer
+  # release that finished first); a manual Tag Latest run can still roll `latest` back.
+  tag-latest:
+    name: Move the latest tag
+    needs: [version, create-release]
+    if: ${{ needs.version.outputs.IS_HIGHEST == 'true' }}
+    uses: ./.github/workflows/tag_latest.yml
+    with:
+      version: ${{ needs.version.outputs.VERSION_TAG }}
+      only-if-highest: true
+    secrets:
+      AIBSGITHUB_PRIVATE_KEY: ${{ secrets.AIBSGITHUB_PRIVATE_KEY }}
 
+  # Only the newest patch of its minor deploys docs: `mike deploy X.Y` also rewrites every
+  # alias X.Y holds, so re-running an older patch would roll back X.Y/ (and latest/).
   publish-docs:
     name: Publish versioned docs
-    needs: [bump, publish-to-pypi]
-    if: ${{ github.event.inputs.dry-run == 'false' }}
+    needs: [version, create-release]
+    if: ${{ needs.version.outputs.IS_LINE_HIGHEST == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -172,21 +220,42 @@ jobs:
       cancel-in-progress: false
     steps:
       - name: Checkout the release tag
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
-          ref: ${{ needs.bump.outputs.VERSION_TAG }}
           fetch-depth: 0
       - name: Fetch gh-pages branch
         run: git fetch origin gh-pages:gh-pages || echo "No gh-pages branch yet; mike will create it."
       - name: Install uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@v10.4.2
+      - name: Set up AllenInstitute Repo Authorization
+        uses: ./.github/actions/configure-org-repo-authorization
+        with:
+          token: ${{ secrets.AI_PACKAGES_TOKEN }}
+          ssh_private_key: ${{ secrets.AIBSGITHUB_PRIVATE_KEY }}
       - name: Sync dependencies
         run: make install
       - name: Configure git for github-actions[bot]
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-      # Docs are versioned per minor release (SHORT_VERSION), so patch releases
-      # refresh the docs for their minor version instead of adding a new entry.
-      - name: Deploy ${{ needs.bump.outputs.SHORT_VERSION }} docs and move the latest alias
-        run: make docs-deploy-release DOCS_VERSION=${{ needs.bump.outputs.SHORT_VERSION }} DOCS_PUSH=true
+      # Ranked again here, inside the serialized docs job, so a re-run or a newer release that
+      # deployed first never makes this one roll X.Y/ or latest/ back.
+      - name: Rank the release tag
+        id: rank
+        uses: ./.github/actions/rank-release
+        with:
+          tag: ${{ needs.version.outputs.VERSION_TAG }}
+          token: ${{ github.token }}
+      - name: Skip if a newer patch of this minor exists
+        if: steps.rank.outputs.is-line-highest != 'true'
+        env:
+          TAG: ${{ needs.version.outputs.VERSION_TAG }}
+        run: echo "::notice::A newer patch than ${TAG} exists in its minor; leaving its docs alone."
+      # Docs are versioned per minor release (SHORT_VERSION), so patch releases refresh the
+      # docs for their minor version; only the highest release moves the `latest` alias.
+      - name: Deploy ${{ needs.version.outputs.SHORT_VERSION }} docs
+        if: steps.rank.outputs.is-line-highest == 'true'
+        env:
+          DOCS_VERSION: ${{ needs.version.outputs.SHORT_VERSION }}
+          DOCS_LATEST: ${{ steps.rank.outputs.is-highest }}
+        run: make docs-deploy-release DOCS_VERSION="$DOCS_VERSION" DOCS_LATEST="$DOCS_LATEST" DOCS_PUSH=true

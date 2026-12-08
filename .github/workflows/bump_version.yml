@@ -1,0 +1,89 @@
+name: Bump Version
+
+# Bumps the version on main (or a release/X.Y.x branch), commits and tags it. The tag push
+# (over the AIBSGITHUB_PRIVATE_KEY SSH key, so it starts other workflows) triggers
+# release.yml, which builds and publishes from the tag.
+on:
+  workflow_dispatch:
+    inputs:
+      part:
+        description: "Semver part to bump (major, minor, patch)"
+        type: choice
+        required: true
+        default: "patch"
+        options: ["major", "minor", "patch"]
+      dry-run:
+        description: "Dry run (bump locally, push nothing, release nothing)"
+        type: boolean
+        required: true
+        default: true
+
+concurrency:
+  group: bump-version
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    name: Bump version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # A pushed tag is released (and published to PyPI), so only cut one
+      # from main or a release/X.Y.x maintenance branch.
+      - name: Check the branch
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != "refs/heads/main" ] && [[ "$REF" != refs/heads/release/* ]]; then
+            echo "::error::Run Bump Version on main or a release/X.Y.x branch, not '$REF'."
+            exit 1
+          fi
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ssh-key: ${{ secrets.AIBSGITHUB_PRIVATE_KEY }}
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.12"
+      - name: Set up AllenInstitute Repo Authorization
+        uses: ./.github/actions/configure-org-repo-authorization
+        with:
+          token: ${{ secrets.AI_PACKAGES_TOKEN }}
+          ssh_private_key: ${{ secrets.AIBSGITHUB_PRIVATE_KEY }}
+      - name: Get tags
+        run: git fetch --tags origin
+      - name: Configure git for github-actions[bot]
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+      - name: Run Install
+        run: |
+          make install-release
+        shell: bash
+      - name: Bump version with bump-my-version
+        env:
+          PART: ${{ inputs.part }}
+        run: |
+          source .venv/bin/activate
+          bump-my-version bump "$PART"
+      # --atomic: if the branch moved meanwhile, reject the tag too, so nothing is released
+      # from a commit that is not on the branch.
+      - name: Commit and push with tags
+        if: ${{ inputs.dry-run == false }}
+        run: |
+          git push --atomic --follow-tags
+      - name: Summarize
+        env:
+          DRY_RUN: ${{ inputs.dry-run }}
+        run: |
+          set -euo pipefail
+          tag=$(git describe --tags --exact-match --match 'v[0-9]*' HEAD)
+          if [ "$DRY_RUN" = "true" ]; then
+            msg="Dry run: would tag and push $tag. Nothing was pushed."
+          else
+            msg="Pushed $tag. The Release workflow runs on that tag."
+          fi
+          echo "$msg"
+          echo "$msg" >> "$GITHUB_STEP_SUMMARY"
