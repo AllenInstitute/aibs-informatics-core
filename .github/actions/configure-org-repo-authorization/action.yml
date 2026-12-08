@@ -21,6 +21,6 @@ runs:
       shell: bash
     - name: Configure AllenInstitute Repo URLs with SSH Authorization
       if: ${{ inputs.ssh_private_key != '' }}
-      uses: webfactory/ssh-agent@v0.8.0
+      uses: webfactory/ssh-agent@v0.10.0
       with:
         ssh-private-key: ${{ inputs.ssh_private_key }}
