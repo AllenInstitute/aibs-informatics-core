@@ -95,6 +95,9 @@ jobs:
       # A release with its sdist and wheel is done; one missing either (say, an asset upload
       # failed) gets them attached, because publish-to-pypi uploads the attached files. Only a
       # 404 means "no release": any other API error fails the job instead of re-attaching.
+      # A failed upload can also leave an asset in the "starter" state under its real name.
+      # The upload step skips names that exist (overwrite_files: false), so such an asset is
+      # deleted here and only "uploaded" assets count as attached.
       - name: Check for existing release
         id: release_check
         env:
@@ -104,10 +107,16 @@ jobs:
         run: |
           set -euo pipefail
           complete=false
-          if assets=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[].name' 2>"$RUNNER_TEMP/gh_err"); then
+          if assets=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[] | "\(.id) \(.state) \(.name)"' 2>"$RUNNER_TEMP/gh_err"); then
             wheel=false
             sdist=false
-            while IFS= read -r name; do
+            while read -r id state name; do
+              if [ -z "$name" ]; then continue; fi
+              if [ "$state" != "uploaded" ]; then
+                echo "::notice::Deleting asset ${name}, left in state '${state}' by a failed upload."
+                gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$id"
+                continue
+              fi
               if [[ "$name" == aibs_informatics_core-"$VERSION"-*.whl ]]; then wheel=true; fi
               if [[ "$name" == "aibs_informatics_core-$VERSION.tar.gz" ]]; then sdist=true; fi
             done <<< "$assets"
