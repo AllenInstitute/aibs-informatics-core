@@ -33,11 +33,6 @@ jobs:
         uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: ${{ github.event.inputs.python-version }}
-      - name: Set up AllenInstitute Repo Authorization
-        uses: ./.github/actions/configure-org-repo-authorization
-        with:
-          token: ${{ secrets.AI_PACKAGES_TOKEN }}
-          ssh_private_key: ${{ secrets.AIBSGITHUB_PRIVATE_KEY }}
       - name: Run Release
         run: |
           if [ ${{ matrix.uv-resolution }} == "highest" ]; then
