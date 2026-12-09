@@ -97,7 +97,9 @@ jobs:
       # 404 means "no release": any other API error fails the job instead of re-attaching.
       # A failed upload can also leave an asset in the "starter" state under its real name.
       # The upload step skips names that exist (overwrite_files: false), so such an asset is
-      # deleted here and only "uploaded" assets count as attached.
+      # deleted here and only "uploaded" assets count as attached. action-gh-release creates
+      # the release as a draft and publishes it after the uploads, and the tag endpoint does not
+      # serve drafts, so a 404 also looks for a draft; a draft is never complete.
       - name: Check for existing release
         id: release_check
         env:
@@ -107,7 +109,19 @@ jobs:
         run: |
           set -euo pipefail
           complete=false
-          if assets=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[] | "\(.id) \(.state) \(.name)"' 2>"$RUNNER_TEMP/gh_err"); then
+          release=""
+          if release=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" 2>"$RUNNER_TEMP/gh_err"); then
+            :
+          elif grep -q 'HTTP 404' "$RUNNER_TEMP/gh_err"; then
+            drafts=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+              --jq ".[] | select(.draft and .tag_name == \"$TAG\")")
+            release=${drafts%%$'\n'*}
+          else
+            echo "::error::Could not look up release ${TAG}: $(cat "$RUNNER_TEMP/gh_err")"
+            exit 1
+          fi
+          if [ -n "$release" ]; then
+            draft=$(jq -r '.draft' <<< "$release")
             wheel=false
             sdist=false
             while read -r id state name; do
@@ -119,15 +133,14 @@ jobs:
               fi
               if [[ "$name" == aibs_informatics_core-"$VERSION"-*.whl ]]; then wheel=true; fi
               if [[ "$name" == "aibs_informatics_core-$VERSION.tar.gz" ]]; then sdist=true; fi
-            done <<< "$assets"
-            if [ "$wheel" = true ] && [ "$sdist" = true ]; then
+            done < <(jq -r '.assets[] | "\(.id) \(.state) \(.name)"' <<< "$release")
+            if [ "$draft" = true ]; then
+              echo "::notice::Release ${TAG} is an unpublished draft; attaching any missing files and publishing it."
+            elif [ "$wheel" = true ] && [ "$sdist" = true ]; then
               complete=true
             else
               echo "::notice::Release ${TAG} exists without its sdist and wheel; attaching them."
             fi
-          elif ! grep -q 'HTTP 404' "$RUNNER_TEMP/gh_err"; then
-            echo "::error::Could not look up release ${TAG}: $(cat "$RUNNER_TEMP/gh_err")"
-            exit 1
           fi
           echo "complete=$complete" >> "$GITHUB_OUTPUT"
       - name: Skip if the release is complete
