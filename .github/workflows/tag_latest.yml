@@ -1,0 +1,84 @@
+name: Tag Latest
+
+# Moves the `latest` git tag to an existing release tag. Called by release.yml for the
+# highest release (only-if-highest checks again when it moves); run it by hand to retag
+# after the fact or roll back.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release tag to point `latest` at (e.g. v1.2.3)"
+        type: string
+        required: true
+  workflow_call:
+    inputs:
+      version:
+        description: "Release tag to point `latest` at (e.g. v1.2.3)"
+        type: string
+        required: true
+      only-if-highest:
+        description: "Leave `latest` alone unless version is the highest release tag when it would move"
+        type: boolean
+        required: false
+        default: false
+    secrets:
+      AIBSGITHUB_PRIVATE_KEY:
+        required: true
+
+concurrency:
+  group: tag-latest
+  cancel-in-progress: false
+
+jobs:
+  tag-latest:
+    name: Move the latest tag
+    runs-on: ubuntu-latest
+    # The push goes over the AIBSGITHUB_PRIVATE_KEY SSH key, not GITHUB_TOKEN.
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ssh-key: ${{ secrets.AIBSGITHUB_PRIVATE_KEY }}
+          fetch-depth: 0
+      - name: Validate the release tag
+        id: validate
+        env:
+          VERSION: ${{ inputs.version }}
+          ONLY_IF_HIGHEST: ${{ inputs.only-if-highest }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$VERSION' is not a release tag (expected vX.Y.Z)."
+            exit 1
+          fi
+          if ! commit_sha=$(git rev-parse -q --verify "refs/tags/${VERSION}^{commit}"); then
+            echo "::error::Tag $VERSION does not exist."
+            exit 1
+          fi
+          echo "COMMIT_SHA=$commit_sha" >> "$GITHUB_OUTPUT"
+          highest=$(git tag -l 'v[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)
+          if [ "$VERSION" != "$highest" ]; then
+            if [ "$ONLY_IF_HIGHEST" = "true" ]; then
+              echo "::notice::$VERSION is not the highest release ($highest); leaving latest where it is."
+              echo "SKIP=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::warning::$VERSION is not the highest release ($highest); moving latest anyway."
+          fi
+          if previous=$(git rev-parse -q --verify "refs/tags/latest^{commit}"); then
+            echo "latest currently points at $(git describe --tags --match 'v[0-9]*' "$previous") ($previous)"
+          else
+            echo "latest does not exist yet"
+          fi
+      - name: Move and push the latest tag
+        if: steps.validate.outputs.SKIP != 'true'
+        env:
+          VERSION: ${{ inputs.version }}
+          COMMIT_SHA: ${{ steps.validate.outputs.COMMIT_SHA }}
+        run: |
+          set -euo pipefail
+          git tag -f latest "$COMMIT_SHA"
+          git push --force origin refs/tags/latest
+          echo "latest -> $VERSION ($COMMIT_SHA)"

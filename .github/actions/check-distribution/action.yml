@@ -1,0 +1,33 @@
+name: Check the distribution
+
+description: |
+  Fails unless the directory holds exactly one aibs_informatics_core wheel and one sdist for the
+  given version, so a mismatched version is never published.
+inputs:
+  version:
+    description: "Expected version, without the leading v (e.g. 1.2.3)"
+    required: true
+  directory:
+    description: "Directory holding the sdist and wheel"
+    required: false
+    default: "dist"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Check the distribution files
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        DIST_DIR: ${{ inputs.directory }}
+      run: |
+        set -euo pipefail
+        shopt -s nullglob
+        files=("$DIST_DIR"/*)
+        wheels=("$DIST_DIR"/aibs_informatics_core-"$VERSION"-*.whl)
+        sdist="$DIST_DIR/aibs_informatics_core-$VERSION.tar.gz"
+        if [ "${#wheels[@]}" -ne 1 ] || [ ! -f "$sdist" ] || [ "${#files[@]}" -ne 2 ]; then
+          echo "::error::Expected exactly aibs_informatics_core-$VERSION-*.whl and aibs_informatics_core-$VERSION.tar.gz in $DIST_DIR/, found: ${files[*]:-nothing}"
+          exit 1
+        fi
+        printf 'OK: %s\n' "${files[@]}"
