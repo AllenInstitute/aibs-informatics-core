@@ -35,7 +35,7 @@ jobs:
         env:
           REF: ${{ github.ref }}
         run: |
-          if [ "$REF" != "refs/heads/main" ] && [[ "$REF" != refs/heads/release/* ]]; then
+          if [ "$REF" != "refs/heads/main" ] && [[ ! "$REF" =~ ^refs/heads/release/[0-9]+\.[0-9]+\.x$ ]]; then
             echo "::error::Run Bump Version on main or a release/X.Y.x branch, not '$REF'."
             exit 1
           fi
