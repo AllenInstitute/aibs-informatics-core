@@ -7,13 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release tag to point `latest` at (e.g. v1.2.3)"
+        description: "Final release tag to point `latest` at (e.g. v1.2.3; never a pre-release)"
         type: string
         required: true
   workflow_call:
     inputs:
       version:
-        description: "Release tag to point `latest` at (e.g. v1.2.3)"
+        description: "Final release tag to point `latest` at (e.g. v1.2.3; never a pre-release)"
         type: string
         required: true
       only-if-highest:
@@ -46,6 +46,10 @@ jobs:
           ONLY_IF_HIGHEST: ${{ inputs.only-if-highest }}
         run: |
           set -euo pipefail
+          if [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(a|b|rc)[0-9]+$ ]]; then
+            echo "::error::'$VERSION' is a pre-release; latest only ever points at a final release (vX.Y.Z)."
+            exit 1
+          fi
           if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::'$VERSION' is not a release tag (expected vX.Y.Z)."
             exit 1

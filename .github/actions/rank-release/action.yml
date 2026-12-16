@@ -3,10 +3,11 @@ name: Rank the release tag
 description: |
   Whether a vX.Y.Z tag is the highest release tag, and the highest of its X.Y line, read from
   the repository's tags now. Run it right before moving a `latest` marker, so a re-run or an
-  overlapping release never moves one backwards.
+  overlapping release never moves one backwards. Only final releases are ranked: a pre-release
+  tag (vX.Y.Z{a|b|rc}N) is never highest, and pre-release tags are left out of the ranking.
 inputs:
   tag:
-    description: "Release tag (vX.Y.Z)"
+    description: "Release tag (vX.Y.Z, or vX.Y.Z{a|b|rc}N for a pre-release)"
     required: true
   token:
     description: "Token that can read the repository's tags"
@@ -30,11 +31,21 @@ runs:
         TAG: ${{ inputs.tag }}
       run: |
         set -euo pipefail
-        if [[ ! "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.[0-9]+$ ]]; then
-          echo "::error::'$TAG' is not a release tag (expected vX.Y.Z)."
+        final_re='^v([0-9]+)\.([0-9]+)\.[0-9]+$'
+        pre_re='^v[0-9]+\.[0-9]+\.[0-9]+(a|b|rc)[0-9]+$'
+        if [[ "$TAG" =~ $pre_re ]]; then
+          echo "is-highest=false" >> "$GITHUB_OUTPUT"
+          echo "is-line-highest=false" >> "$GITHUB_OUTPUT"
+          echo "$TAG: a pre-release, never the highest release or the highest of its line"
+          exit 0
+        fi
+        if [[ ! "$TAG" =~ $final_re ]]; then
+          echo "::error::'$TAG' is not a release tag (expected vX.Y.Z or vX.Y.Z{a|b|rc}N)."
           exit 1
         fi
         line="v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}."
+        # Final vX.Y.Z tags only: sort -V puts v1.2.0 before v1.2.0a1, the reverse of PEP 440,
+        # so a pre-release tag must never reach the sort.
         tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --jq '.[].ref' \
           | sed -n 's#^refs/tags/\(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$#\1#p' | sort -V)
         highest=$(tail -n 1 <<< "$tags")

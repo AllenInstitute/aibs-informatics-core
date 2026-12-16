@@ -3,9 +3,15 @@ name: Release
 # Builds and publishes a release from its tag. Runs on the tag push from bump_version.yml, or
 # by hand from a tag ("Use workflow from" -> Tags -> vX.Y.Z) to retry or backfill; every job
 # is safe to re-run. Running from the tag makes the PyPI attestation name that tag and commit.
+# A pre-release tag (vX.Y.Z{a|b|rc}N, PEP 440) gets a GitHub pre-release and a PyPI upload,
+# which pip and uv skip unless asked for it; it never moves a `latest` marker or the docs.
 on:
   push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+a[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+b[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+rc[0-9]+"
   workflow_dispatch:
 
 concurrency:
@@ -23,6 +29,7 @@ jobs:
       VERSION: ${{ steps.version.outputs.VERSION }}
       VERSION_TAG: ${{ steps.version.outputs.VERSION_TAG }}
       SHORT_VERSION: ${{ steps.version.outputs.SHORT_VERSION }}
+      IS_PRERELEASE: ${{ steps.version.outputs.IS_PRERELEASE }}
       # Decide which jobs run. Each job that moves a `latest` marker ranks the tag again right
       # before it does, because "Re-run failed jobs" reuses these outputs.
       IS_HIGHEST: ${{ steps.rank.outputs.is-highest }}
@@ -35,14 +42,18 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          if [ "$REF_TYPE" != "tag" ] || [[ ! "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
-            echo "::error::Run this workflow from a release tag (vX.Y.Z), not '$TAG'."
+          tag_re='^v([0-9]+)\.([0-9]+)\.([0-9]+)((a|b|rc)[0-9]+)?$'
+          if [ "$REF_TYPE" != "tag" ] || [[ ! "$TAG" =~ $tag_re ]]; then
+            echo "::error::Run this workflow from a release tag (vX.Y.Z or vX.Y.Z{a|b|rc}N), not '$TAG'."
             exit 1
           fi
+          is_prerelease=false
+          if [ -n "${BASH_REMATCH[4]}" ]; then is_prerelease=true; fi
           {
             echo "VERSION=${TAG#v}"
             echo "VERSION_TAG=$TAG"
             echo "SHORT_VERSION=${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
+            echo "IS_PRERELEASE=$is_prerelease"
           } >> "$GITHUB_OUTPUT"
       # For the local rank-release action.
       - name: Checkout
@@ -162,6 +173,7 @@ jobs:
         with:
           tag: ${{ needs.version.outputs.VERSION_TAG }}
           token: ${{ github.token }}
+      # rank-release never ranks a pre-release highest; the check here is belt and braces.
       - name: Create Release with Changelog
         if: steps.release_check.outputs.complete != 'true'
         uses: softprops/action-gh-release@v3
@@ -169,8 +181,8 @@ jobs:
           tag_name: ${{ needs.version.outputs.VERSION_TAG }}
           name: Release ${{ needs.version.outputs.VERSION_TAG }}
           draft: false
-          prerelease: false
-          make_latest: ${{ steps.rank.outputs.is-highest }}
+          prerelease: ${{ needs.version.outputs.IS_PRERELEASE == 'true' }}
+          make_latest: ${{ needs.version.outputs.IS_PRERELEASE != 'true' && steps.rank.outputs.is-highest == 'true' }}
           # Never replace an attached file: a rebuild differs byte for byte from what PyPI has.
           overwrite_files: false
           generate_release_notes: true
@@ -182,7 +194,8 @@ jobs:
 
   # Off until the repository variable PUBLISH_TO_PYPI is "true" (Settings -> Secrets and
   # variables -> Actions -> Variables). Uploads exactly the files attached to the GitHub
-  # release; PyPI accepts an identical re-upload, so re-running this job is safe.
+  # release; PyPI accepts an identical re-upload, so re-running this job is safe. Pre-releases
+  # are uploaded too: PyPI never makes one the default install.
   publish-to-pypi:
     name: Publish to PyPI
     runs-on: ubuntu-latest
@@ -215,10 +228,11 @@ jobs:
   # Only the highest release moves `latest`, so a patch on an older line leaves it alone.
   # only-if-highest makes Tag Latest check again when it moves the tag (a re-run, or a newer
   # release that finished first); a manual Tag Latest run can still roll `latest` back.
+  # A pre-release never moves it.
   tag-latest:
     name: Move the latest tag
     needs: [version, create-release]
-    if: ${{ needs.version.outputs.IS_HIGHEST == 'true' }}
+    if: ${{ needs.version.outputs.IS_PRERELEASE != 'true' && needs.version.outputs.IS_HIGHEST == 'true' }}
     uses: ./.github/workflows/tag_latest.yml
     with:
       version: ${{ needs.version.outputs.VERSION_TAG }}
@@ -229,10 +243,12 @@ jobs:
 
   # Only the newest patch of its minor deploys docs: `mike deploy X.Y` also rewrites every
   # alias X.Y holds, so re-running an older patch would roll back X.Y/ (and latest/).
+  # A pre-release deploys no docs: X.Y/ is the final release's, and the `dev` docs that
+  # publish_docs.yml deploys from main already show what the pre-release was cut from.
   publish-docs:
     name: Publish versioned docs
     needs: [version, create-release]
-    if: ${{ needs.version.outputs.IS_LINE_HIGHEST == 'true' }}
+    if: ${{ needs.version.outputs.IS_PRERELEASE != 'true' && needs.version.outputs.IS_LINE_HIGHEST == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
