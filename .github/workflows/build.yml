@@ -50,16 +50,16 @@ jobs:
           fi
         shell: bash
       - name: Upload coverage reports
-        if: |
-          ${{ 
-            success() 
-            && (
-              (github.event_name == 'pull_request' && github.base_ref == 'main')
-              || (github.event_name == 'push' && github.ref_name == 'main')
-              || github.event_name == 'workflow_dispatch'
-            )
-            && matrix.python-version == '3.11'
-          }}
+        # No `${{ }}` here: wrapped in a `|` block it renders as a non-empty string, which is
+        # always truthy, so the step ran on every build regardless of the condition.
+        if: >-
+          success()
+          && (
+            (github.event_name == 'pull_request' && github.base_ref == 'main')
+            || (github.event_name == 'push' && github.ref_name == 'main')
+            || github.event_name == 'workflow_dispatch'
+          )
+          && matrix.python-version == '3.11'
         uses: codecov/codecov-action@v7
         with:
           # https://github.com/codecov/codecov-action#arguments
