@@ -11,6 +11,10 @@ concurrency:
   group: publish-docs
   cancel-in-progress: false
 
+# Read-only by default; the deploy job raises contents to write to push gh-pages.
+permissions:
+  contents: read
+
 jobs:
   build-deploy:
     name: Deploy dev docs

@@ -26,6 +26,10 @@ concurrency:
   group: tag-latest
   cancel-in-progress: false
 
+# Read-only by default; the tag-latest job raises contents to write to push the `latest` tag.
+permissions:
+  contents: read
+
 jobs:
   tag-latest:
     name: Move the latest tag

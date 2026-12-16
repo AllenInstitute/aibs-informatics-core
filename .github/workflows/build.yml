@@ -11,6 +11,9 @@ on:
       - '**/_version.py'
   workflow_dispatch:
 
+# The build only reads the repository. Codecov uploads with CODECOV_TOKEN, not GITHUB_TOKEN.
+permissions:
+  contents: read
 
 jobs:
   test:
