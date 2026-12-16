@@ -223,8 +223,9 @@ jobs:
     with:
       version: ${{ needs.version.outputs.VERSION_TAG }}
       only-if-highest: true
-    secrets:
-      AIBSGITHUB_PRIVATE_KEY: ${{ secrets.AIBSGITHUB_PRIVATE_KEY }}
+    # Tag Latest pushes the `latest` tag with GITHUB_TOKEN.
+    permissions:
+      contents: write
 
   # Only the newest patch of its minor deploys docs: `mike deploy X.Y` also rewrites every
   # alias X.Y holds, so re-running an older patch would roll back X.Y/ (and latest/).

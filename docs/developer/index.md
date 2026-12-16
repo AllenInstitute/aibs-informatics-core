@@ -123,6 +123,8 @@ A release takes two GitHub Actions workflows: **Bump Version** tags a new versio
 
 2. With `dry-run=false`, it commits the bump and pushes it together with the new `vX.Y.Z` tag in one atomic push.
    If the branch moved in the meantime, neither is pushed; run it again.
+   The push uses a short-lived token from the `AllenInstitute Package Release Bot` GitHub App, which is what lets the tag start Release and lets the push bypass the rulesets on `main` and `v*` tags.
+   The app's client ID and private key are the `PACKAGE_RELEASE_BOT_CLIENT_ID` variable and `PACKAGE_RELEASE_BOT_PRIVATE_KEY` secret of the repository's `release` environment, which only `main` and `release/*` can use.
 3. The tag push starts **Release** (`.github/workflows/release.yml`) on that tag.
    Its jobs:
     1. **Build distribution** builds the sdist and wheel once with `uv build` from the tag.

@@ -1,8 +1,12 @@
 name: Bump Version
 
-# Bumps the version on main (or a release/X.Y.x branch), commits and tags it. The tag push
-# (over the AIBSGITHUB_PRIVATE_KEY SSH key, so it starts other workflows) triggers
-# release.yml, which builds and publishes from the tag.
+# Bumps the version on main (or a release/X.Y.x branch), commits and tags it, and pushes both.
+# The push uses a token from the AllenInstitute Package Release Bot GitHub App, so the tag push
+# starts release.yml, which builds and publishes from the tag. A push made with GITHUB_TOKEN
+# would not start it, and GITHUB_TOKEN cannot bypass the rulesets on main and v* tags.
+#
+# The bump job installs packages from PyPI, so it gets no secrets. Only the push job, in the
+# `release` environment, can read the app's private key.
 on:
   workflow_dispatch:
     inputs:
@@ -22,12 +26,21 @@ concurrency:
   group: bump-version
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
+env:
+  # The app's bot account, so the bump commit and tag name the app.
+  BOT_NAME: alleninstitute-package-release-bot[bot]
+  BOT_EMAIL: 369622225+alleninstitute-package-release-bot[bot]@users.noreply.github.com
+
 jobs:
   bump:
     name: Bump version
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    outputs:
+      TAG: ${{ steps.bundle.outputs.TAG }}
+      BASE_SHA: ${{ steps.bundle.outputs.BASE_SHA }}
     steps:
       # A pushed tag is released (and published to PyPI), so only cut one
       # from main or a release/X.Y.x maintenance branch.
@@ -42,17 +55,17 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          ssh-key: ${{ secrets.AIBSGITHUB_PRIVATE_KEY }}
+          persist-credentials: false
       - name: Install uv
         uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: "3.12"
       - name: Get tags
         run: git fetch --tags origin
-      - name: Configure git for github-actions[bot]
+      - name: Configure git for the release bot
         run: |
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git config --global user.name "$BOT_NAME"
+          git config --global user.email "$BOT_EMAIL"
       - name: Run Install
         run: |
           make install-release
@@ -63,22 +76,73 @@ jobs:
         run: |
           source .venv/bin/activate
           bump-my-version bump "$PART"
-      # --atomic: if the branch moved meanwhile, reject the tag too, so nothing is released
-      # from a commit that is not on the branch.
-      - name: Commit and push with tags
-        if: ${{ inputs.dry-run == false }}
-        run: |
-          git push --atomic --follow-tags
-      - name: Summarize
-        env:
-          DRY_RUN: ${{ inputs.dry-run }}
+      # The push job receives exactly this commit and tag, and nothing else from this job.
+      - name: Bundle the bump commit and tag
+        id: bundle
         run: |
           set -euo pipefail
           tag=$(git describe --tags --exact-match --match 'v[0-9]*' HEAD)
-          if [ "$DRY_RUN" = "true" ]; then
-            msg="Dry run: would tag and push $tag. Nothing was pushed."
-          else
-            msg="Pushed $tag. The Release workflow runs on that tag."
-          fi
+          base=$(git rev-parse HEAD~1)
+          git bundle create "$RUNNER_TEMP/bump.bundle" "$base..HEAD" "refs/tags/$tag"
+          echo "TAG=$tag" >> "$GITHUB_OUTPUT"
+          echo "BASE_SHA=$base" >> "$GITHUB_OUTPUT"
+      - name: Store the bundle
+        if: ${{ inputs.dry-run == false }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: bump
+          path: ${{ runner.temp }}/bump.bundle
+          if-no-files-found: error
+          retention-days: 1
+      - name: Summarize the dry run
+        if: ${{ inputs.dry-run }}
+        env:
+          TAG: ${{ steps.bundle.outputs.TAG }}
+        run: |
+          msg="Dry run: would tag and push $TAG. Nothing was pushed."
+          echo "$msg"
+          echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+
+  push:
+    name: Push the bump and tag
+    needs: bump
+    if: ${{ inputs.dry-run == false }}
+    runs-on: ubuntu-latest
+    # Holds the PACKAGE_RELEASE_BOT_CLIENT_ID variable and PACKAGE_RELEASE_BOT_PRIVATE_KEY
+    # secret, and only main and release/* may deploy to it.
+    environment: release
+    steps:
+      # No owner or repositories input, so the token is limited to this repository.
+      - name: Get a token from the release bot app
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.PACKAGE_RELEASE_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.PACKAGE_RELEASE_BOT_PRIVATE_KEY }}
+          permission-contents: write
+      - name: Checkout the commit the bump starts from
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.bump.outputs.BASE_SHA }}
+          token: ${{ steps.app-token.outputs.token }}
+      - name: Download the bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: bump
+          path: ${{ runner.temp }}
+      # --atomic: if the branch moved meanwhile, the branch update is not a fast-forward and is
+      # rejected, and the tag is rejected with it, so nothing is released from a commit that is
+      # not on the branch.
+      - name: Push the bump commit and tag
+        env:
+          TAG: ${{ needs.bump.outputs.TAG }}
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/bump.bundle"
+          git bundle verify "$bundle"
+          git fetch "$bundle" "refs/tags/$TAG:refs/tags/$TAG"
+          git push --atomic origin "refs/tags/$TAG^{commit}:$REF" "refs/tags/$TAG"
+          msg="Pushed $TAG. The Release workflow runs on that tag."
           echo "$msg"
           echo "$msg" >> "$GITHUB_STEP_SUMMARY"

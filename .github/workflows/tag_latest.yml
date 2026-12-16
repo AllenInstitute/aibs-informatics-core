@@ -21,9 +21,6 @@ on:
         type: boolean
         required: false
         default: false
-    secrets:
-      AIBSGITHUB_PRIVATE_KEY:
-        required: true
 
 concurrency:
   group: tag-latest
@@ -33,14 +30,14 @@ jobs:
   tag-latest:
     name: Move the latest tag
     runs-on: ubuntu-latest
-    # The push goes over the AIBSGITHUB_PRIVATE_KEY SSH key, not GITHUB_TOKEN.
+    # GITHUB_TOKEN is enough: no ruleset covers the `latest` tag, and moving it should not start
+    # other workflows, which only run on v* tags.
     permissions:
-      contents: read
+      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          ssh-key: ${{ secrets.AIBSGITHUB_PRIVATE_KEY }}
           fetch-depth: 0
       - name: Validate the release tag
         id: validate
