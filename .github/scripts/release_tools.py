@@ -241,7 +241,7 @@ def rank(tag: str, tags: Iterable[str]) -> Rank:
 
 
 def dist_name(pyproject: Path) -> str:
-    """The project's name as wheel and sdist file names spell it (aibs_informatics_core)."""
+    """The project's name as wheel and sdist file names spell it (my-pkg.name -> my_pkg_name)."""
     name = tomllib.loads(pyproject.read_text())["project"]["name"]
     return re.sub(r"[-_.]+", "_", name).lower()
 

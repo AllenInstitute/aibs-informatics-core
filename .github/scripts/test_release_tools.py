@@ -237,10 +237,10 @@ def test_rank_refuses(tag):
         release_tools.rank(tag, ["v1.1.0"])
 
 
-def test_dist_name():
-    assert (
-        release_tools.dist_name(release_tools.ROOT / "pyproject.toml") == "aibs_informatics_core"
-    )
+def test_dist_name(tmp_path):
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text('[project]\nname = "My.Pkg--name_x"\n')
+    assert release_tools.dist_name(pyproject) == "my_pkg_name_x"
 
 
 @pytest.mark.parametrize(
