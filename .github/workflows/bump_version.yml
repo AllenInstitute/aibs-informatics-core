@@ -78,80 +78,14 @@ jobs:
           make install-release
         shell: bash
       # Works out the new version first, so a bump that would go backwards, leave a pre-release
-      # line unreleased (1.2.0a1 -> patch -> 1.2.1) or write X.Y.Zfinal2 is refused here.
+      # line unreleased (1.2.0a1 -> patch -> 1.2.1), reuse a tag or write X.Y.Zfinal2 is refused
+      # before anything changes. The rules are in .github/scripts/release_tools.py.
       - name: Work out the new version
         id: next
         env:
           PART: ${{ inputs.part }}
           VERSION_INPUT: ${{ inputs.version }}
-        run: |
-          set -euo pipefail
-          source .venv/bin/activate
-          current=$(bump-my-version show current_version)
-          final_re='^[0-9]+\.[0-9]+\.[0-9]+$'
-          pre_re='^([0-9]+\.[0-9]+\.[0-9]+)(a|b|rc)[1-9][0-9]*$'
-          if [ -n "$VERSION_INPUT" ]; then
-            new="$VERSION_INPUT"
-            echo "::notice::Using version $new; part '$PART' is ignored."
-          else
-            case "$PART" in
-              major|minor|patch)
-                if [[ ! "$current" =~ $final_re ]]; then
-                  echo "::error::$current is a pre-release: use pre_n, pre_l or release, or set version."
-                  exit 1
-                fi
-                new=$(bump-my-version show --increment "$PART" new_version)
-                ;;
-              premajor|preminor|prepatch)
-                # The first alpha of the next major/minor/patch: 1.1.0 -> preminor -> 1.2.0a1.
-                # A pre-release names the release it precedes, so 1.1.0a1 would sort before
-                # 1.1.0 and is refused below as not newer.
-                if [[ ! "$current" =~ $final_re ]]; then
-                  echo "::error::$current is already a pre-release: use pre_n, pre_l or release, or set version."
-                  exit 1
-                fi
-                new="$(bump-my-version show --increment "${PART#pre}" new_version)a1"
-                ;;
-              pre_n|pre_l|release)
-                if [[ ! "$current" =~ $pre_re ]]; then
-                  echo "::error::$current is not a pre-release: start one with premajor, preminor or prepatch, or set version (e.g. X.Y.Za1)."
-                  exit 1
-                fi
-                if [ "$PART" = "release" ]; then
-                  new="${BASH_REMATCH[1]}"
-                else
-                  new=$(bump-my-version show --increment "$PART" new_version)
-                fi
-                ;;
-              *)
-                echo "::error::Unknown part '$PART'."
-                exit 1
-                ;;
-            esac
-          fi
-          if [[ ! "$new" =~ $final_re ]] && [[ ! "$new" =~ $pre_re ]]; then
-            echo "::error::'$new' is not X.Y.Z or X.Y.Z{a|b|rc}N with N >= 1 (PEP 440, e.g. 1.2.0a1; not 1.2.0-alpha.1)."
-            exit 1
-          fi
-          # Canonical PEP 440 spelling (so the built files carry exactly this version) and
-          # strictly newer than the current version under PEP 440 ordering (1.2.0a1 < 1.2.0).
-          python - "$current" "$new" <<'EOF'
-          import sys
-          from packaging.version import Version
-          current, new = sys.argv[1], sys.argv[2]
-          if str(Version(new)) != new:
-              print(f"::error::'{new}' is not canonical PEP 440; use '{Version(new)}'.")
-              sys.exit(1)
-          if Version(new) <= Version(current):
-              print(f"::error::{new} is not newer than the current version {current}.")
-              sys.exit(1)
-          EOF
-          if git rev-parse -q --verify "refs/tags/v$new" >/dev/null; then
-            echo "::error::Tag v$new already exists."
-            exit 1
-          fi
-          echo "$current -> $new"
-          echo "NEW_VERSION=$new" >> "$GITHUB_OUTPUT"
+        run: python3 .github/scripts/release_tools.py next-version --part "$PART" --version "$VERSION_INPUT"
       - name: Bump version with bump-my-version
         env:
           NEW_VERSION: ${{ steps.next.outputs.NEW_VERSION }}
@@ -180,15 +114,7 @@ jobs:
         if: ${{ inputs.dry-run }}
         env:
           TAG: ${{ steps.bundle.outputs.TAG }}
-        run: |
-          set -euo pipefail
-          msg="Dry run: would tag and push $TAG. Nothing was pushed."
-          pre_re='(a|b|rc)[0-9]+$'
-          if [[ "$TAG" =~ $pre_re ]]; then
-            msg="$msg $TAG is a pre-release: it is published to PyPI but never marked latest, and its docs are not deployed."
-          fi
-          echo "$msg"
-          echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+        run: python3 .github/scripts/release_tools.py bump-summary "$TAG" --dry-run
 
   push:
     name: Push the bump and tag
@@ -230,10 +156,4 @@ jobs:
           git bundle verify "$bundle"
           git fetch "$bundle" "refs/tags/$TAG:refs/tags/$TAG"
           git push --atomic origin "refs/tags/$TAG^{commit}:$REF" "refs/tags/$TAG"
-          msg="Pushed $TAG. The Release workflow runs on that tag."
-          pre_re='(a|b|rc)[0-9]+$'
-          if [[ "$TAG" =~ $pre_re ]]; then
-            msg="$msg $TAG is a pre-release: it is published to PyPI but never marked latest, and its docs are not deployed."
-          fi
-          echo "$msg"
-          echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+          python3 .github/scripts/release_tools.py bump-summary "$TAG"

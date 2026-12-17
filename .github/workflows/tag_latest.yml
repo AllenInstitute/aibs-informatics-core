@@ -48,35 +48,8 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
           ONLY_IF_HIGHEST: ${{ inputs.only-if-highest }}
-        run: |
-          set -euo pipefail
-          if [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(a|b|rc)[0-9]+$ ]]; then
-            echo "::error::'$VERSION' is a pre-release; latest only ever points at a final release (vX.Y.Z)."
-            exit 1
-          fi
-          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::'$VERSION' is not a release tag (expected vX.Y.Z)."
-            exit 1
-          fi
-          if ! commit_sha=$(git rev-parse -q --verify "refs/tags/${VERSION}^{commit}"); then
-            echo "::error::Tag $VERSION does not exist."
-            exit 1
-          fi
-          echo "COMMIT_SHA=$commit_sha" >> "$GITHUB_OUTPUT"
-          highest=$(git tag -l 'v[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)
-          if [ "$VERSION" != "$highest" ]; then
-            if [ "$ONLY_IF_HIGHEST" = "true" ]; then
-              echo "::notice::$VERSION is not the highest release ($highest); leaving latest where it is."
-              echo "SKIP=true" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            echo "::warning::$VERSION is not the highest release ($highest); moving latest anyway."
-          fi
-          if previous=$(git rev-parse -q --verify "refs/tags/latest^{commit}"); then
-            echo "latest currently points at $(git describe --tags --match 'v[0-9]*' "$previous") ($previous)"
-          else
-            echo "latest does not exist yet"
-          fi
+        # Refuses a pre-release or a missing tag; see cmd_check_latest in .github/scripts/release_tools.py.
+        run: python3 .github/scripts/release_tools.py check-latest "$VERSION" --only-if-highest "$ONLY_IF_HIGHEST"
       - name: Move and push the latest tag
         if: steps.validate.outputs.SKIP != 'true'
         env:

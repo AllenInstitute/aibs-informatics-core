@@ -168,6 +168,8 @@ addopts = [
 ] 
 testpaths = [
     "test",
+    # Tests for the release workflows' logic.
+    ".github/scripts",
 ]
 cache_dir = "build/.pytest_cache"
   

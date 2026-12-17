@@ -191,7 +191,7 @@ From `1.2.0rc1` (or any other `1.2.0` pre-release) it gives `1.2.0`, which is re
   For a pre-release cut from `main`, the `dev` docs that `publish_docs.yml` builds from `main` already show the code it was cut from.
 
 Every `latest` marker (the `latest` git tag, GitHub's latest release and the `latest` docs alias) follows the highest final release.
-The `rank-release` action (`.github/actions/rank-release/action.yml`) never ranks a pre-release highest and leaves pre-release tags out of the ranking.
+The tag ranking (`rank` in `.github/scripts/release_tools.py`) never ranks a pre-release highest and leaves pre-release tags out of the ranking.
 So `1.1.0` stays `latest` while `1.2.0a1` and `1.2.0rc1` are out, and a patch such as `1.1.1`, cut from a `release/1.1.x` branch, still moves `latest` until `1.2.0` is released.
 
 On a `release/X.Y.x` branch, GitHub runs that branch's copy of **Bump Version**.
@@ -207,6 +207,16 @@ For the same reason, this only works for tags cut after this workflow was added.
 
 Each `latest` marker (GitHub's latest release, the `latest` docs alias and the `latest` git tag) is checked against the repository's final release tags right before it moves.
 Re-running an old release after a newer one therefore never moves anything backwards, and re-running a pre-release never moves a `latest` marker.
+
+### Changing the release workflows
+
+The decisions the release workflows make are in `.github/scripts/release_tools.py`, not in the workflow files.
+They include which version Bump Version bumps to, what a release tag means, how tags rank, and whether a release or a build is complete.
+The workflows only fetch the inputs, call the script, and act on its outputs.
+The script uses only the standard library, so each workflow runs it with the runner's `python3`, without an install step.
+
+The tests are in `.github/scripts/test_release_tools.py`, and `make test` runs them with the package's tests.
+`make lint` checks the script too.
 
 ### Publishing to PyPI
 

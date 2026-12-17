@@ -20,14 +20,5 @@ runs:
       env:
         VERSION: ${{ inputs.version }}
         DIST_DIR: ${{ inputs.directory }}
-      run: |
-        set -euo pipefail
-        shopt -s nullglob
-        files=("$DIST_DIR"/*)
-        wheels=("$DIST_DIR"/aibs_informatics_core-"$VERSION"-*.whl)
-        sdist="$DIST_DIR/aibs_informatics_core-$VERSION.tar.gz"
-        if [ "${#wheels[@]}" -ne 1 ] || [ ! -f "$sdist" ] || [ "${#files[@]}" -ne 2 ]; then
-          echo "::error::Expected exactly aibs_informatics_core-$VERSION-*.whl and aibs_informatics_core-$VERSION.tar.gz in $DIST_DIR/, found: ${files[*]:-nothing}"
-          exit 1
-        fi
-        printf 'OK: %s\n' "${files[@]}"
+      # Needs the repository checked out, for .github/scripts and the project name in pyproject.toml.
+      run: python3 "$GITHUB_WORKSPACE/.github/scripts/release_tools.py" check-dist --version "$VERSION" --directory "$DIST_DIR"
