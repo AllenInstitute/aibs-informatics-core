@@ -46,7 +46,7 @@ jobs:
             
             # Linting 
             uv run ruff check
-            uv run mypy ./ .github/scripts
+            uv run mypy ./
 
             # Testing
             uv run pytest -vv --durations=10

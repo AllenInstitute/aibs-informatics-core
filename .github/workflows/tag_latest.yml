@@ -45,16 +45,16 @@ jobs:
           fetch-depth: 0
       - name: Validate the release tag
         id: validate
-        env:
-          VERSION: ${{ inputs.version }}
-          ONLY_IF_HIGHEST: ${{ inputs.only-if-highest }}
-        # Refuses a pre-release or a missing tag; see cmd_check_latest in .github/scripts/release_tools.py.
-        run: python3 .github/scripts/release_tools.py check-latest "$VERSION" --only-if-highest "$ONLY_IF_HIGHEST"
+        # Refuses a pre-release or a missing tag.
+        uses: AllenInstitute/aibs-informatics-github-actions/python-release/check-latest@ead247f781a97111d34c16b2523861b1fae1f951 # python-release-actions branch, until v1.0.0
+        with:
+          tag: ${{ inputs.version }}
+          only-if-highest: ${{ inputs.only-if-highest }}
       - name: Move and push the latest tag
-        if: steps.validate.outputs.SKIP != 'true'
+        if: steps.validate.outputs.skip != 'true'
         env:
           VERSION: ${{ inputs.version }}
-          COMMIT_SHA: ${{ steps.validate.outputs.COMMIT_SHA }}
+          COMMIT_SHA: ${{ steps.validate.outputs.commit-sha }}
         run: |
           set -euo pipefail
           git tag -f latest "$COMMIT_SHA"

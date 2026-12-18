@@ -26,33 +26,24 @@ jobs:
     name: Read the release tag
     runs-on: ubuntu-latest
     outputs:
-      VERSION: ${{ steps.version.outputs.VERSION }}
-      VERSION_TAG: ${{ steps.version.outputs.VERSION_TAG }}
-      SHORT_VERSION: ${{ steps.version.outputs.SHORT_VERSION }}
-      IS_PRERELEASE: ${{ steps.version.outputs.IS_PRERELEASE }}
+      VERSION: ${{ steps.version.outputs.version }}
+      VERSION_TAG: ${{ steps.version.outputs.version-tag }}
+      SHORT_VERSION: ${{ steps.version.outputs.short-version }}
+      IS_PRERELEASE: ${{ steps.version.outputs.is-prerelease }}
       # Decide which jobs run. Each job that moves a `latest` marker ranks the tag again right
       # before it does, because "Re-run failed jobs" reuses these outputs.
       IS_HIGHEST: ${{ steps.rank.outputs.is-highest }}
       IS_LINE_HIGHEST: ${{ steps.rank.outputs.is-line-highest }}
     steps:
-      # For .github/scripts and the local rank-release action.
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          sparse-checkout: .github
-          persist-credentials: false
+      # Fails unless the run is on a release tag (github.ref_name and github.ref_type).
       - name: Read the release tag
         id: version
-        env:
-          REF_TYPE: ${{ github.ref_type }}
-          TAG: ${{ github.ref_name }}
-        run: python3 .github/scripts/release_tools.py describe-tag "$TAG" --ref-type "$REF_TYPE"
+        uses: AllenInstitute/aibs-informatics-github-actions/python-release/describe-tag@ead247f781a97111d34c16b2523861b1fae1f951 # python-release-actions branch, until v1.0.0
       - name: Rank the release tag
         id: rank
-        uses: ./.github/actions/rank-release
+        uses: AllenInstitute/aibs-informatics-github-actions/python-release/rank-release@ead247f781a97111d34c16b2523861b1fae1f951 # python-release-actions branch, until v1.0.0
         with:
-          tag: ${{ steps.version.outputs.VERSION_TAG }}
-          token: ${{ github.token }}
+          tag: ${{ steps.version.outputs.version-tag }}
 
   # The one build of the release: create-release attaches it, and publish-to-pypi uploads
   # the attached files.
@@ -70,7 +61,7 @@ jobs:
       - name: Build sdist and wheel
         run: uv build --out-dir dist
       - name: Check the distribution
-        uses: ./.github/actions/check-distribution
+        uses: AllenInstitute/aibs-informatics-github-actions/python-release/check-distribution@ead247f781a97111d34c16b2523861b1fae1f951 # python-release-actions branch, until v1.0.0
         with:
           version: ${{ needs.version.outputs.VERSION }}
       - name: Store the distribution packages
@@ -92,13 +83,11 @@ jobs:
       # A release with its sdist and wheel is done. One missing either (say, an asset upload
       # failed) gets them attached, because publish-to-pypi uploads the attached files. Assets
       # left half-uploaded are deleted first, since the upload step skips names that exist.
-      # See check_release in .github/scripts/release_tools.py.
       - name: Check for existing release
         id: release_check
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ needs.version.outputs.VERSION_TAG }}
-        run: python3 .github/scripts/release_tools.py check-release "$TAG"
+        uses: AllenInstitute/aibs-informatics-github-actions/python-release/check-release@ead247f781a97111d34c16b2523861b1fae1f951 # python-release-actions branch, until v1.0.0
+        with:
+          tag: ${{ needs.version.outputs.VERSION_TAG }}
       - name: Skip if the release is complete
         if: steps.release_check.outputs.complete == 'true'
         env:
@@ -114,10 +103,9 @@ jobs:
       - name: Rank the release tag
         id: rank
         if: steps.release_check.outputs.complete != 'true'
-        uses: ./.github/actions/rank-release
+        uses: AllenInstitute/aibs-informatics-github-actions/python-release/rank-release@ead247f781a97111d34c16b2523861b1fae1f951 # python-release-actions branch, until v1.0.0
         with:
           tag: ${{ needs.version.outputs.VERSION_TAG }}
-          token: ${{ github.token }}
       # rank-release never ranks a pre-release highest; the check here is belt and braces.
       - name: Create Release with Changelog
         if: steps.release_check.outputs.complete != 'true'
@@ -153,7 +141,7 @@ jobs:
       contents: read
       id-token: write # trusted publishing (OIDC)
     steps:
-      # For the local check-distribution action.
+      # check-distribution reads the project name from pyproject.toml.
       - name: Checkout the release tag
         uses: actions/checkout@v7
         with:
@@ -164,7 +152,7 @@ jobs:
           TAG: ${{ needs.version.outputs.VERSION_TAG }}
         run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.whl' --pattern '*.tar.gz' --dir dist
       - name: Check the distribution
-        uses: ./.github/actions/check-distribution
+        uses: AllenInstitute/aibs-informatics-github-actions/python-release/check-distribution@ead247f781a97111d34c16b2523861b1fae1f951 # python-release-actions branch, until v1.0.0
         with:
           version: ${{ needs.version.outputs.VERSION }}
       - name: Publish distribution to PyPI
@@ -221,10 +209,9 @@ jobs:
       # deployed first never makes this one roll X.Y/ or latest/ back.
       - name: Rank the release tag
         id: rank
-        uses: ./.github/actions/rank-release
+        uses: AllenInstitute/aibs-informatics-github-actions/python-release/rank-release@ead247f781a97111d34c16b2523861b1fae1f951 # python-release-actions branch, until v1.0.0
         with:
           tag: ${{ needs.version.outputs.VERSION_TAG }}
-          token: ${{ github.token }}
       - name: Skip if a newer patch of this minor exists
         if: steps.rank.outputs.is-line-highest != 'true'
         env:

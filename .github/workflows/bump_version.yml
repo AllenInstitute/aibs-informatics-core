@@ -79,16 +79,16 @@ jobs:
         shell: bash
       # Works out the new version first, so a bump that would go backwards, leave a pre-release
       # line unreleased (1.2.0a1 -> patch -> 1.2.1), reuse a tag or write X.Y.Zfinal2 is refused
-      # before anything changes. The rules are in .github/scripts/release_tools.py.
+      # before anything changes.
       - name: Work out the new version
         id: next
-        env:
-          PART: ${{ inputs.part }}
-          VERSION_INPUT: ${{ inputs.version }}
-        run: python3 .github/scripts/release_tools.py next-version --part "$PART" --version "$VERSION_INPUT"
+        uses: AllenInstitute/aibs-informatics-github-actions/python-release/next-version@ead247f781a97111d34c16b2523861b1fae1f951 # python-release-actions branch, until v1.0.0
+        with:
+          part: ${{ inputs.part }}
+          version: ${{ inputs.version }}
       - name: Bump version with bump-my-version
         env:
-          NEW_VERSION: ${{ steps.next.outputs.NEW_VERSION }}
+          NEW_VERSION: ${{ steps.next.outputs.new-version }}
         run: |
           source .venv/bin/activate
           bump-my-version bump --new-version "$NEW_VERSION"
@@ -112,9 +112,10 @@ jobs:
           retention-days: 1
       - name: Summarize the dry run
         if: ${{ inputs.dry-run }}
-        env:
-          TAG: ${{ steps.bundle.outputs.TAG }}
-        run: python3 .github/scripts/release_tools.py bump-summary "$TAG" --dry-run
+        uses: AllenInstitute/aibs-informatics-github-actions/python-release/bump-summary@ead247f781a97111d34c16b2523861b1fae1f951 # python-release-actions branch, until v1.0.0
+        with:
+          tag: ${{ steps.bundle.outputs.TAG }}
+          dry-run: "true"
 
   push:
     name: Push the bump and tag
@@ -156,4 +157,7 @@ jobs:
           git bundle verify "$bundle"
           git fetch "$bundle" "refs/tags/$TAG:refs/tags/$TAG"
           git push --atomic origin "refs/tags/$TAG^{commit}:$REF" "refs/tags/$TAG"
-          python3 .github/scripts/release_tools.py bump-summary "$TAG"
+      - name: Summarize the push
+        uses: AllenInstitute/aibs-informatics-github-actions/python-release/bump-summary@ead247f781a97111d34c16b2523861b1fae1f951 # python-release-actions branch, until v1.0.0
+        with:
+          tag: ${{ needs.bump.outputs.TAG }}
