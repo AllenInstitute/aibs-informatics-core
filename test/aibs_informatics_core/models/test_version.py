@@ -15,6 +15,13 @@ from test.base import does_not_raise
         param("1", Version(1, None, None), does_not_raise()),
         param("v1", Version(1, None, None), does_not_raise()),
         param("v1.1", Version(1, 1, None), does_not_raise()),
+        param("1.2.0a1", Version(1, 2, 0, ("a", 1)), does_not_raise()),
+        param("1.2.0b2", Version(1, 2, 0, ("b", 2)), does_not_raise()),
+        param("1.2.0rc10", Version(1, 2, 0, ("rc", 10)), does_not_raise()),
+        param("v2.0a1", Version(2, 0, None, ("a", 1)), does_not_raise()),
+        param("1.0.*a1", None, raises(ValidationError), id="invalid pre-release on wildcard"),
+        param("1.2.0c1", None, raises(ValidationError), id="invalid pre-release phase"),
+        param("1.2.0rc", None, raises(ValidationError), id="invalid pre-release without number"),
         param("r1.1", None, raises(ValidationError), id="invalid prefix"),
         param("1.1.1.2.3", None, raises(ValidationError), id="invalid Too many versions"),
         param("one.two.three", None, raises(ValidationError), id="invalid non digit versions"),
@@ -28,6 +35,7 @@ def test_version(input: str, expected: Version | None, raises_error):
         assert version_str.major_version == expected.major_version
         assert version_str.minor_version == expected.minor_version
         assert version_str.revision == expected.revision
+        assert version_str.version.pre_release == expected.pre_release
 
 
 @mark.parametrize(
@@ -52,6 +60,13 @@ def test_version(input: str, expected: Version | None, raises_error):
         param(VersionStr("1.0.*"), "<", VersionStr("1.0.1")),
         param(VersionStr("2.*"), ">", VersionStr("1.*")),
         param(VersionStr("2"), ">", VersionStr("1.*")),
+        param(VersionStr("1.2.0a1"), "==", "1.2.0a1"),
+        param(VersionStr("1.2.0a1"), "<", VersionStr("1.2.0a2")),
+        param(VersionStr("1.2.0a2"), "<", VersionStr("1.2.0b1")),
+        param(VersionStr("1.2.0b1"), "<", VersionStr("1.2.0rc1")),
+        param(VersionStr("1.2.0rc1"), "<", VersionStr("1.2.0")),
+        param(VersionStr("1.2.0rc1"), ">", VersionStr("1.1.9")),
+        param(VersionStr("1.2.0rc1"), ">=", Version(1, 1, 0)),
     ],
 )
 def test__Version__comparison(this, other, comparison_operator):
@@ -74,3 +89,4 @@ def test__unsupported_comparisons():
     assert Version(1, 2, 3) is not None
     assert not VersionStr("1.2.3") == 1.2
     assert not VersionStr("1.2.3") == "1.2.a13bc"
+    assert not VersionStr("1.2.0rc1") == VersionStr("1.2.0")
