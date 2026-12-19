@@ -195,7 +195,18 @@ The `rank-release` action never ranks a pre-release highest and leaves pre-relea
 So `1.1.0` stays `latest` while `1.2.0a1` and `1.2.0rc1` are out, and a patch such as `1.1.1`, cut from a `release/1.1.x` branch, still moves `latest` until `1.2.0` is released.
 
 On a `release/X.Y.x` branch, GitHub runs that branch's copy of **Bump Version**.
-The pre-release parts and the checks above are there only if the branch contains the version of `bump_version.yml` that added them.
+A tag pushed from that branch runs the tagged commit's copies of **Release** and **Tag Latest**.
+The pre-release parts and the checks above are there only if the branch has the versions of these workflows, the `Makefile` and `pyproject.toml` that added them.
+
+Before you tag a release from such a branch, bring these changes over from `main` in a commit on the branch:
+
+- The workflow files `bump_version.yml`, `release.yml` and `tag_latest.yml` in `.github/workflows/`.
+  **Release** calls `tag_latest.yml` from the tagged commit, so a tag without that file fails **Release** before any job starts.
+- The `DOCS_LATEST` variable and the `docs-deploy-release` target in the `Makefile`.
+  The `v1.1.0` `Makefile` ignores `DOCS_LATEST=false`, so releasing `1.1.1` after `1.2.0` would move the `latest` docs alias back to `1.1`.
+- The `parse` and `serialize` settings in `[tool.bumpversion]` and the `[tool.bumpversion.parts.pre_l]` and `[tool.bumpversion.parts.pre_n]` tables in `pyproject.toml`.
+  Without them, **Bump Version** refuses a pre-release such as `1.1.1rc1`, though a final release such as `1.1.1` still works.
+  Keep the branch's own `current_version`.
 
 ### Re-running a release
 
