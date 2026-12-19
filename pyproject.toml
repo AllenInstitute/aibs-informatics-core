@@ -263,15 +263,32 @@ commit_args = ""
 current_version = "1.1.0"
 ignore_missing_version = false
 message = "Bump version: {current_version} → {new_version}"
-parse = "(?P<major>\\d+)\\.(?P<minor>\\d+)\\.(?P<patch>\\d+)"
+# Final releases are X.Y.Z; pre-releases add a PEP 440 phase and number, X.Y.Z{a|b|rc}N
+# (canonical spelling, so the built files are named aibs_informatics_core-1.2.0a1-*). Anchored,
+# so --new-version refuses anything else instead of silently taking its X.Y.Z prefix.
+parse = "^(?P<major>\\d+)\\.(?P<minor>\\d+)\\.(?P<patch>\\d+)(?:(?P<pre_l>a|b|rc)(?P<pre_n>\\d+))?$"
 regex = false
 replace = "{new_version}"
 search = "{current_version}"
-serialize = ["{major}.{minor}.{patch}"]
+serialize = ["{major}.{minor}.{patch}{pre_l}{pre_n}", "{major}.{minor}.{patch}"]
 sign_tags = false
 tag = true
 tag_message = "Bump version: {current_version} → {new_version}"
 tag_name = "v{new_version}"
+
+# The pre-release phase: a -> b -> rc -> final, where `final` is the release itself and is not
+# written. first_value is `final`, so major/minor/patch bumps still produce a final X.Y.Z;
+# a pre-release is started with --new-version (e.g. 1.2.0a1). Bumping pre_l from rc gives the
+# final release. Never bump pre_l or pre_n from a final version (pre_n would give X.Y.Zfinal2);
+# the Bump Version workflow refuses both.
+[tool.bumpversion.parts.pre_l]
+values = ["a", "b", "rc", "final"]
+optional_value = "final"
+first_value = "final"
+
+# The pre-release number, reset to 1 whenever the phase changes (a2 -> b1).
+[tool.bumpversion.parts.pre_n]
+first_value = "1"
 
 [[tool.bumpversion.files]]
 filename = "src/aibs_informatics_core/_version.py"
