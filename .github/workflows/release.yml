@@ -38,10 +38,10 @@ jobs:
       # Fails unless the run is on a release tag (github.ref_name and github.ref_type).
       - name: Read the release tag
         id: version
-        uses: AllenInstitute/aibs-informatics-github-actions/python-release/describe-tag@52caa98510a0d18f6c1fdbf650ce44140ff68029 # python-release-actions branch, until v1.0.0
+        uses: AllenInstitute/aibs-informatics-github-actions/python-release/describe-tag@3a67b49a4d10eb1ebc2b6b4840b341aa34f30b4d # python-release-actions branch, until v1.0.0
       - name: Rank the release tag
         id: rank
-        uses: AllenInstitute/aibs-informatics-github-actions/python-release/rank-release@52caa98510a0d18f6c1fdbf650ce44140ff68029 # python-release-actions branch, until v1.0.0
+        uses: AllenInstitute/aibs-informatics-github-actions/python-release/rank-release@3a67b49a4d10eb1ebc2b6b4840b341aa34f30b4d # python-release-actions branch, until v1.0.0
         with:
           tag: ${{ steps.version.outputs.version-tag }}
 
@@ -61,7 +61,7 @@ jobs:
       - name: Build sdist and wheel
         run: uv build --out-dir dist
       - name: Check the distribution
-        uses: AllenInstitute/aibs-informatics-github-actions/python-release/check-distribution@52caa98510a0d18f6c1fdbf650ce44140ff68029 # python-release-actions branch, until v1.0.0
+        uses: AllenInstitute/aibs-informatics-github-actions/python-release/check-distribution@3a67b49a4d10eb1ebc2b6b4840b341aa34f30b4d # python-release-actions branch, until v1.0.0
         with:
           version: ${{ needs.version.outputs.VERSION }}
       - name: Store the distribution packages
@@ -85,7 +85,7 @@ jobs:
       # left half-uploaded are deleted first, since the upload step skips names that exist.
       - name: Check for existing release
         id: release_check
-        uses: AllenInstitute/aibs-informatics-github-actions/python-release/check-release@52caa98510a0d18f6c1fdbf650ce44140ff68029 # python-release-actions branch, until v1.0.0
+        uses: AllenInstitute/aibs-informatics-github-actions/python-release/check-release@3a67b49a4d10eb1ebc2b6b4840b341aa34f30b4d # python-release-actions branch, until v1.0.0
         with:
           tag: ${{ needs.version.outputs.VERSION_TAG }}
       - name: Skip if the release is complete
@@ -103,7 +103,7 @@ jobs:
       - name: Rank the release tag
         id: rank
         if: steps.release_check.outputs.complete != 'true'
-        uses: AllenInstitute/aibs-informatics-github-actions/python-release/rank-release@52caa98510a0d18f6c1fdbf650ce44140ff68029 # python-release-actions branch, until v1.0.0
+        uses: AllenInstitute/aibs-informatics-github-actions/python-release/rank-release@3a67b49a4d10eb1ebc2b6b4840b341aa34f30b4d # python-release-actions branch, until v1.0.0
         with:
           tag: ${{ needs.version.outputs.VERSION_TAG }}
       # rank-release never ranks a pre-release highest; the check here is belt and braces.
@@ -152,7 +152,7 @@ jobs:
           TAG: ${{ needs.version.outputs.VERSION_TAG }}
         run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.whl' --pattern '*.tar.gz' --dir dist
       - name: Check the distribution
-        uses: AllenInstitute/aibs-informatics-github-actions/python-release/check-distribution@52caa98510a0d18f6c1fdbf650ce44140ff68029 # python-release-actions branch, until v1.0.0
+        uses: AllenInstitute/aibs-informatics-github-actions/python-release/check-distribution@3a67b49a4d10eb1ebc2b6b4840b341aa34f30b4d # python-release-actions branch, until v1.0.0
         with:
           version: ${{ needs.version.outputs.VERSION }}
       - name: Publish distribution to PyPI
@@ -209,7 +209,7 @@ jobs:
       # deployed first never makes this one roll X.Y/ or latest/ back.
       - name: Rank the release tag
         id: rank
-        uses: AllenInstitute/aibs-informatics-github-actions/python-release/rank-release@52caa98510a0d18f6c1fdbf650ce44140ff68029 # python-release-actions branch, until v1.0.0
+        uses: AllenInstitute/aibs-informatics-github-actions/python-release/rank-release@3a67b49a4d10eb1ebc2b6b4840b341aa34f30b4d # python-release-actions branch, until v1.0.0
         with:
           tag: ${{ needs.version.outputs.VERSION_TAG }}
       - name: Skip if a newer patch of this minor exists

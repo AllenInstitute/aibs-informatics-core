@@ -82,7 +82,7 @@ jobs:
       # before anything changes.
       - name: Work out the new version
         id: next
-        uses: AllenInstitute/aibs-informatics-github-actions/python-release/next-version@52caa98510a0d18f6c1fdbf650ce44140ff68029 # python-release-actions branch, until v1.0.0
+        uses: AllenInstitute/aibs-informatics-github-actions/python-release/next-version@3a67b49a4d10eb1ebc2b6b4840b341aa34f30b4d # python-release-actions branch, until v1.0.0
         with:
           part: ${{ inputs.part }}
           version: ${{ inputs.version }}
@@ -112,7 +112,7 @@ jobs:
           retention-days: 1
       - name: Summarize the dry run
         if: ${{ inputs.dry-run }}
-        uses: AllenInstitute/aibs-informatics-github-actions/python-release/bump-summary@52caa98510a0d18f6c1fdbf650ce44140ff68029 # python-release-actions branch, until v1.0.0
+        uses: AllenInstitute/aibs-informatics-github-actions/python-release/bump-summary@3a67b49a4d10eb1ebc2b6b4840b341aa34f30b4d # python-release-actions branch, until v1.0.0
         with:
           tag: ${{ steps.bundle.outputs.TAG }}
           dry-run: "true"
@@ -158,6 +158,6 @@ jobs:
           git fetch "$bundle" "refs/tags/$TAG:refs/tags/$TAG"
           git push --atomic origin "refs/tags/$TAG^{commit}:$REF" "refs/tags/$TAG"
       - name: Summarize the push
-        uses: AllenInstitute/aibs-informatics-github-actions/python-release/bump-summary@52caa98510a0d18f6c1fdbf650ce44140ff68029 # python-release-actions branch, until v1.0.0
+        uses: AllenInstitute/aibs-informatics-github-actions/python-release/bump-summary@3a67b49a4d10eb1ebc2b6b4840b341aa34f30b4d # python-release-actions branch, until v1.0.0
         with:
           tag: ${{ needs.bump.outputs.TAG }}
