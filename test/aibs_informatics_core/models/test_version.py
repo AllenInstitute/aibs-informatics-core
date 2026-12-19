@@ -84,6 +84,27 @@ def test__Version__comparison(this, other, comparison_operator):
         assert False
 
 
+@mark.parametrize(
+    "lower, higher",
+    [
+        param("1.2.0rc1", "1.2.0", id="pre-release before final"),
+        param("1.2.0rc2", "1.2.0rc10", id="pre-release number compared numerically"),
+        param("1.9.0", "1.10.0", id="minor compared numerically"),
+    ],
+)
+def test__VersionStr__ordering_operators_agree(lower: str, higher: str):
+    # str compares these by characters, which disagrees with version order in each case.
+    low, high = VersionStr(lower), VersionStr(higher)
+    assert low < high
+    assert low <= high
+    assert not low > high
+    assert not low >= high
+    assert high > low
+    assert high >= low
+    assert not high < low
+    assert not high <= low
+
+
 def test__unsupported_comparisons():
     assert not Version(1, 2, 3) == 1.2
     assert Version(1, 2, 3) is not None

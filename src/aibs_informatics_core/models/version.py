@@ -123,3 +123,32 @@ class VersionStr(ValidatedStr):
             return self.version < other.version
         else:
             return NotImplemented
+
+    # str defines >, <= and >= as character comparisons, so these must be overridden too.
+    # Otherwise "1.2.0rc1" > "1.2.0" and "1.9.0" > "1.10.0" would compare as plain strings.
+    def __le__(self, other: object) -> bool:
+        """Compare version string ordering."""
+        if isinstance(other, Version):
+            return self.version <= other
+        elif isinstance(other, VersionStr):
+            return self.version <= other.version
+        else:
+            return NotImplemented
+
+    def __gt__(self, other: object) -> bool:
+        """Compare version string ordering."""
+        if isinstance(other, Version):
+            return self.version > other
+        elif isinstance(other, VersionStr):
+            return self.version > other.version
+        else:
+            return NotImplemented
+
+    def __ge__(self, other: object) -> bool:
+        """Compare version string ordering."""
+        if isinstance(other, Version):
+            return self.version >= other
+        elif isinstance(other, VersionStr):
+            return self.version >= other.version
+        else:
+            return NotImplemented
