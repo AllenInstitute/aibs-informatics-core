@@ -53,8 +53,8 @@ jobs:
           fi
         shell: bash
       - name: Upload coverage reports
-        # No `${{ }}` here: wrapped in a `|` block it renders as a non-empty string, which is
-        # always truthy, so the step ran on every build regardless of the condition.
+        # Keep this a bare expression in a `>-` block: `${{ }}` inside a `|` block renders as
+        # a non-empty string, which is always true.
         if: >-
           success()
           && (

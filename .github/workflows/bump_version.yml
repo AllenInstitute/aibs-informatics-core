@@ -13,13 +13,19 @@ on:
   workflow_dispatch:
     inputs:
       part:
-        description: "Part to bump. From a final release: major, minor, patch, or premajor / preminor / prepatch to start a pre-release of the next version (1.1.0 -> preminor -> 1.2.0a1). From a pre-release: pre_n (a1 -> a2), pre_l (a -> b -> rc -> final), release (to final). Ignored when version is set."
+        description: >-
+          Part to bump. From a final release: major, minor, patch, or premajor / preminor /
+          prepatch to start a pre-release of the next version (1.1.0 -> preminor -> 1.2.0a1). From
+          a pre-release: pre_n (a1 -> a2), pre_l (a -> b -> rc -> final), release (to final).
+          Ignored when version is set.
         type: choice
         required: true
         default: "patch"
         options: ["major", "minor", "patch", "premajor", "preminor", "prepatch", "pre_n", "pre_l", "release"]
       version:
-        description: "Exact new version instead of a part, e.g. 1.2.0a1 to start a pre-release (X.Y.Z or X.Y.Z{a|b|rc}N)"
+        description: >-
+          Exact new version instead of a part, e.g. 1.2.0a1 to start a pre-release (X.Y.Z or
+          X.Y.Z{a|b|rc}N)
         type: string
         required: false
         default: ""
