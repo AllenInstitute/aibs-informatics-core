@@ -123,7 +123,8 @@ A release takes two GitHub Actions workflows: **Bump Version** tags a new versio
     | `version` | Optional exact new version, such as `1.2.0a1`, used instead of `part`. It must be `X.Y.Z`, or `X.Y.Z` followed by `a`, `b` or `rc` and a number. When it is set, `part` is ignored. | empty |
     | `dry-run` | If `true`, bumps the version locally and pushes nothing, so nothing is released | `true` |
 
-    Before it changes anything, the **Work out the new version** step refuses:
+    The **Work out the new version** step asks bump-my-version, with the `[tool.bumpversion]` settings in `pyproject.toml`, for the current version and for the version that `part` gives.
+    Before anything changes, it refuses:
 
     - `major`, `minor` or `patch` when the current version is a pre-release, because the bump would skip that pre-release's final version (`1.2.0a1` to `1.2.1` would leave `1.2.0` unreleased).
     - `premajor`, `preminor` or `prepatch` when the current version is already a pre-release.
@@ -134,6 +135,8 @@ A release takes two GitHub Actions workflows: **Bump Version** tags a new versio
     - A version that is not spelled the canonical PEP 440 way, such as `1.02.0` for `1.2.0`, so that the built files carry exactly the tag's version.
     - A version that is not newer than the current one under PEP 440 ordering, where `1.2.0a1` comes before `1.2.0`.
     - A version whose `v` tag already exists.
+
+    After bump-my-version commits and tags the bump, the **Bump version with bump-my-version** step fails unless the tag it created is exactly `v` followed by the new version.
 
 2. With `dry-run=false`, it commits the bump and pushes it together with the new `vX.Y.Z` tag (`vX.Y.Z{a|b|rc}N` for a pre-release) in one atomic push.
    If the branch moved in the meantime, neither is pushed; run it again.
@@ -205,7 +208,8 @@ Before you tag a release from such a branch, bring these changes over from `main
 - The `DOCS_LATEST` variable and the `docs-deploy-release` target in the `Makefile`.
   The `v1.1.0` `Makefile` ignores `DOCS_LATEST=false`, so releasing `1.1.1` after `1.2.0` would move the `latest` docs alias back to `1.1`.
 - The `parse` and `serialize` settings in `[tool.bumpversion]` and the `[tool.bumpversion.parts.pre_l]` and `[tool.bumpversion.parts.pre_n]` tables in `pyproject.toml`.
-  Without them, **Bump Version** refuses a pre-release such as `1.1.1rc1`, though a final release such as `1.1.1` still works.
+  Without them, bump-my-version writes and tags `1.1.1` when asked for a pre-release such as `1.1.1rc1`, so **Bump Version** fails at its tag check before anything is pushed.
+  A final release such as `1.1.1` still works.
   Keep the branch's own `current_version`.
 
 ### Re-running a release
@@ -222,7 +226,7 @@ Re-running an old release after a newer one therefore never moves anything backw
 ### Changing the release workflows
 
 The decisions the release workflows make come from shared actions in [`AllenInstitute/aibs-informatics-github-actions`](https://github.com/AllenInstitute/aibs-informatics-github-actions/tree/main/python-release), not from the workflow files.
-They include which version Bump Version bumps to, what a release tag means, how tags rank, and whether a release or a build is complete.
+They include the checks on the version Bump Version bumps to, what a release tag means, how tags rank, and whether a release or a build is complete.
 The workflows here fetch the inputs, call those actions, and act on their outputs.
 The actions, their logic and its tests live in that repository, along with what a calling repository needs.
 
