@@ -53,8 +53,6 @@ jobs:
           fi
         shell: bash
       - name: Upload coverage reports
-        # Keep this a bare expression in a `>-` block: `${{ }}` inside a `|` block renders as
-        # a non-empty string, which is always true.
         if: >-
           success()
           && (
