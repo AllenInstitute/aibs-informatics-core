@@ -1,0 +1,62 @@
+name: Tag Latest
+
+# Moves the `latest` git tag to an existing release tag. Called by release.yml for the
+# highest release (only-if-highest checks again when it moves); run it by hand to retag
+# after the fact or roll back.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Final release tag to point `latest` at (e.g. v1.2.3; never a pre-release)"
+        type: string
+        required: true
+  workflow_call:
+    inputs:
+      version:
+        description: "Final release tag to point `latest` at (e.g. v1.2.3; never a pre-release)"
+        type: string
+        required: true
+      only-if-highest:
+        description: "Leave `latest` alone unless version is the highest release tag when it would move"
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  group: tag-latest
+  cancel-in-progress: false
+
+# Read-only by default; the tag-latest job raises contents to write to push the `latest` tag.
+permissions:
+  contents: read
+
+jobs:
+  tag-latest:
+    name: Move the latest tag
+    runs-on: ubuntu-latest
+    # GITHUB_TOKEN is enough: no ruleset covers the `latest` tag, and moving it should not start
+    # other workflows, which only run on v* tags.
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Validate the release tag
+        id: validate
+        # Refuses a pre-release or a missing tag.
+        uses: AllenInstitute/aibs-informatics-github-actions/python-release/check-latest@0ce96a46725d887a2a859dc568d4f109abdccd3c # python-release-actions branch, until v1.0.0
+        with:
+          tag: ${{ inputs.version }}
+          only-if-highest: ${{ inputs.only-if-highest }}
+      - name: Move and push the latest tag
+        if: steps.validate.outputs.skip != 'true'
+        env:
+          VERSION: ${{ inputs.version }}
+          COMMIT_SHA: ${{ steps.validate.outputs.commit-sha }}
+        run: |
+          set -euo pipefail
+          git tag -f latest "$COMMIT_SHA"
+          git push --force origin refs/tags/latest
+          echo "latest -> $VERSION ($COMMIT_SHA)"

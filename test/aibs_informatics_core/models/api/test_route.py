@@ -304,6 +304,11 @@ class ApiRequestConfigTests(BaseTest):
             VersionStr("4.5.6"),
         )
 
+    @mock.patch("aibs_informatics_core.models.api.route.get_version", return_value="1.2.0rc1")
+    def test__build__client_version__accepts_pre_release_package_version(self, _):
+        self.set_env_vars((API_SERVICE_LOG_LEVEL_ENV_VAR, None))
+        assert ApiRequestConfig.build().to_headers() == {CLIENT_VERSION_KEY: "1.2.0rc1"}
+
 
 class ApiRouteTests(BaseTest):
     def test__service_name__works(self):
@@ -329,6 +334,13 @@ class ApiRouteTests(BaseTest):
                 {CLIENT_VERSION_KEY: "0.0.1", API_SERVICE_LOG_LEVEL_KEY: "INFO"},
                 VersionStr("0.0.2"),
             )
+
+    def test__validate_headers__compares_pre_release_client_versions(self):
+        self.set_env_vars((API_SERVICE_LOG_LEVEL_ENV_VAR, None))
+        headers = {CLIENT_VERSION_KEY: "1.2.0rc1"}
+        GetterResourceRoute.validate_headers(headers, VersionStr("1.1.0"))
+        with self.assertRaises(ValueError):
+            GetterResourceRoute.validate_headers(headers, VersionStr("1.2.0"))
 
     def test__resolve_request_config__works(self):
         config = GetterResourceRoute.resolve_request_config(
