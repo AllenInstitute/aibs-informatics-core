@@ -46,7 +46,7 @@ jobs:
       - name: Validate the release tag
         id: validate
         # Refuses a pre-release or a missing tag.
-        uses: AllenInstitute/aibs-informatics-github-actions/python-release/check-latest@322d918d8dc63f879044dac24dbdca886b4e7739 # python-release-actions branch, until v1.0.0
+        uses: AllenInstitute/aibs-informatics-github-actions/python-release/check-latest@0ce96a46725d887a2a859dc568d4f109abdccd3c # python-release-actions branch, until v1.0.0
         with:
           tag: ${{ inputs.version }}
           only-if-highest: ${{ inputs.only-if-highest }}
